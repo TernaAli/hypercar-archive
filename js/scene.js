@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { loftGeometry, tubeFromPoints } from "./geometry.js";
 
-let scene, camera, renderer, controls, carGroup, clock;
+let scene, camera, renderer, controls, carGroup, clock, pmrem;
 let mode = "solid";
 let spinning = true;
 let accent = "#00e5ff";
@@ -11,147 +13,248 @@ let onHud = null;
 
 const canvasEl = document.getElementById("viewer3d");
 
-function makeBodyShape(profile, arches) {
-  const shape = new THREE.Shape();
-  shape.moveTo(profile[0][0], profile[0][1]);
-  for (let i = 1; i < profile.length; i++) shape.lineTo(profile[i][0], profile[i][1]);
-  const bottomY = profile[profile.length - 1][1];
-  const sorted = [...arches].sort((a, b) => b - a);
-  for (const cx of sorted) {
-    const r = 0.46;
-    shape.lineTo(cx + r, bottomY);
-    shape.absarc(cx, bottomY, r, 0, Math.PI, false);
-  }
-  shape.lineTo(profile[0][0], bottomY);
-  shape.closePath();
-  return shape;
+function bodyMaterial(color) {
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(color),
+    metalness: 0.65,
+    roughness: 0.32,
+    clearcoat: 1,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 1.1,
+    side: THREE.DoubleSide
+  });
 }
 
-function addEdges(mesh, color, opacity = 0.9) {
-  const geo = new THREE.EdgesGeometry(mesh.geometry, 18);
-  const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
-  const lines = new THREE.LineSegments(geo, mat);
+function glassMaterial() {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0x06090f,
+    metalness: 0.15,
+    roughness: 0.06,
+    transparent: true,
+    opacity: 0.62,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.4,
+    side: THREE.DoubleSide
+  });
+}
+
+function trimMaterial() {
+  return new THREE.MeshStandardMaterial({
+    color: 0x11151c,
+    metalness: 0.9,
+    roughness: 0.35,
+    side: THREE.DoubleSide
+  });
+}
+
+function glowMaterial(color, intensity = 2.2) {
+  return new THREE.MeshStandardMaterial({
+    color: 0x101010,
+    emissive: new THREE.Color(color),
+    emissiveIntensity: intensity,
+    side: THREE.DoubleSide
+  });
+}
+
+function addEdges(mesh, color, opacity = 0.5) {
+  const lines = new THREE.LineSegments(
+    new THREE.EdgesGeometry(mesh.geometry, 24),
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+  );
   mesh.add(lines);
   return lines;
 }
 
-function buildWheel(x, z) {
+function buildBody(cfg) {
   const g = new THREE.Group();
-  const tire = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 0.28, 28),
-    new THREE.MeshStandardMaterial({ color: 0x0a0a0c, metalness: 0.4, roughness: 0.7 })
-  );
-  tire.rotation.x = Math.PI / 2;
-  tire.name = "solidMesh";
-  g.add(tire);
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.2, 0.035, 8, 24),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(accent), emissive: new THREE.Color(accent), emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.3 })
-  );
-  rim.name = "solidMesh";
-  g.add(rim);
-  const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.07, 0.07, 0.3, 12),
-    new THREE.MeshStandardMaterial({ color: 0x1a1a1e, metalness: 0.9, roughness: 0.3 })
-  );
-  hub.rotation.x = Math.PI / 2;
-  hub.name = "solidMesh";
-  g.add(hub);
-  for (let i = 0; i < 5; i++) {
-    const spoke = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.32, 0.06),
-      new THREE.MeshStandardMaterial({ color: 0x222228, metalness: 0.9, roughness: 0.35 })
-    );
-    spoke.rotation.z = (i / 5) * Math.PI * 2;
-    spoke.name = "solidMesh";
-    g.add(spoke);
-  }
-  g.position.set(x, 0.33, z);
+  const body = new THREE.Mesh(loftGeometry(cfg.sections, 40), bodyMaterial(cfg.bodyColor));
+  body.name = "loftMesh";
+  g.add(body);
+  const canopy = new THREE.Mesh(loftGeometry(cfg.canopy, 32), glassMaterial());
+  canopy.name = "loftMesh";
+  g.add(canopy);
   return g;
 }
 
-function buildWing(cfg) {
+function buildWheel(spec, x, z) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x11151c, metalness: 0.85, roughness: 0.35 });
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(cfg.chord, 0.045, cfg.span), mat);
+  const tire = new THREE.Mesh(new THREE.TorusGeometry(spec.r - 0.095, 0.095, 14, 36),
+    new THREE.MeshStandardMaterial({ color: 0x0b0b0e, metalness: 0.2, roughness: 0.85 }));
+  g.add(tire);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(spec.r - 0.13, spec.r - 0.13, 0.17, 28),
+    new THREE.MeshStandardMaterial({ color: 0x2a2f3a, metalness: 0.95, roughness: 0.25 }));
+  rim.rotation.x = Math.PI / 2;
+  g.add(rim);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(spec.r - 0.19, spec.r - 0.19, 0.04, 24), glowMaterial(accent, 1.1));
+  disc.rotation.x = Math.PI / 2;
+  g.add(disc);
+  const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.06), glowMaterial(accent2, 1.4));
+  caliper.position.set(0.02, spec.r - 0.22, 0);
+  g.add(caliper);
+  for (let i = 0; i < 7; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.05, spec.r - 0.14, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x39404e, metalness: 0.95, roughness: 0.3 }));
+    spoke.position.set(Math.cos((i / 7) * Math.PI * 2) * (spec.r - 0.13) / 2 * 0.5, Math.sin((i / 7) * Math.PI * 2) * (spec.r - 0.13) / 2 * 0.5, 0);
+    spoke.rotation.z = (i / 7) * Math.PI * 2 + Math.PI / 2;
+    g.add(spoke);
+  }
+  g.position.set(x, spec.r, z);
+  g.traverse(o => { if (o.isMesh) o.name = "solidMesh"; });
+  return g;
+}
+
+function buildWing(cfg, accentColor) {
+  const g = new THREE.Group();
+  const mat = trimMaterial();
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(cfg.chord, 0.04, cfg.span), mat);
   blade.rotation.z = cfg.tilt;
-  blade.name = "solidMesh";
-  addEdges(blade, accent, 0.55);
+  addEdges(blade, accentColor, 0.45);
   g.add(blade);
   for (const side of [-1, 1]) {
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(cfg.chord * 0.7, 0.22, 0.02), mat);
-    plate.position.set(0, 0.09, (cfg.span / 2) * side);
-    plate.name = "solidMesh";
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(cfg.chord * 0.75, 0.24, 0.025), mat);
+    plate.position.set(0, 0.08, (cfg.span / 2) * side);
+    addEdges(plate, accentColor, 0.35);
     g.add(plate);
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.04), mat);
-    pylon.position.set(-cfg.chord * 0.25, -0.19, (cfg.span / 4) * side);
-    pylon.name = "solidMesh";
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.16, cfg.y - 0.55, 0.035), mat);
+    pylon.position.set(-cfg.chord * 0.18, -(cfg.y - 0.55) / 2 - 0.02, (cfg.span / 3.2) * side);
     g.add(pylon);
   }
   g.position.set(cfg.x, cfg.y, 0);
   return g;
 }
 
-function buildCar(cfg) {
+function buildFeatures(id, cfg) {
   const g = new THREE.Group();
-  const shape = makeBodyShape(cfg.profile, cfg.arches);
-  const bodyGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: cfg.width, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 3, steps: 1
-  });
-  bodyGeo.translate(0, 0, -cfg.width / 2);
-  const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({
-    color: new THREE.Color(cfg.bodyColor), metalness: 0.85, roughness: 0.28
-  }));
-  body.name = "solidMesh";
-  addEdges(body, accent, 0.85);
-  g.add(body);
+  const glow = glowMaterial(accent, 2.6);
+  const white = glowMaterial(0xdfefff, 3.0);
+  const trim = trimMaterial();
 
-  const canopyShape = new THREE.Shape();
-  const cPts = cfg.profile.filter(p => p[1] > 0.62 && p[0] > -1.2 && p[0] < 1.0);
-  canopyShape.moveTo(cPts[0][0], cPts[0][1] + 0.02);
-  for (let i = 1; i < cPts.length; i++) canopyShape.lineTo(cPts[i][0], cPts[i][1] + 0.02);
-  canopyShape.lineTo(cPts[cPts.length - 1][0], cPts[cPts.length - 1][1] - 0.25);
-  canopyShape.lineTo(cPts[0][0], cPts[0][1] - 0.25);
-  const canopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
-    depth: cfg.width * 0.72, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, steps: 1
-  });
-  canopyGeo.translate(0, 0, -(cfg.width * 0.72) / 2);
-  const canopy = new THREE.Mesh(canopyGeo, new THREE.MeshPhysicalMaterial({
-    color: 0x061018, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.55,
-    emissive: new THREE.Color(accent), emissiveIntensity: 0.08
-  }));
-  canopy.name = "solidMesh";
-  addEdges(canopy, accent, 0.35);
-  g.add(canopy);
-
-  g.add(buildWheel(cfg.arches[0], cfg.width / 2 + 0.06));
-  g.add(buildWheel(cfg.arches[0], -(cfg.width / 2 + 0.06)));
-  g.add(buildWheel(cfg.arches[1], cfg.width / 2 + 0.06));
-  g.add(buildWheel(cfg.arches[1], -(cfg.width / 2 + 0.06)));
-  g.add(buildWing(cfg.wing));
-
-  const nose = cfg.profile[0];
-  for (const side of [-1, 1]) {
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.07, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xcfe9ff, emissiveIntensity: 2.4 })
-    );
-    head.position.set(nose[0] + 0.06, nose[1] + 0.18, (cfg.width / 2 - 0.18) * side);
-    head.name = "solidMesh";
-    g.add(head);
+  if (cfg.features.includes("splitter")) {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 1.5), trim);
+    s.position.set(-2.25, 0.17, 0);
+    addEdges(s, accent, 0.35);
+    g.add(s);
   }
-  const tail = cfg.profile[cfg.profile.length - 2];
-  const tailLight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 0.05, cfg.width * 0.9),
-    new THREE.MeshStandardMaterial({ color: 0xff1133, emissive: new THREE.Color(accent2), emissiveIntensity: 2.6 })
-  );
-  tailLight.position.set(tail[0] + 0.02, tail[1] + 0.08, 0);
-  tailLight.name = "solidMesh";
+  if (cfg.features.includes("fin")) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.03), trim);
+    fin.position.set(1.95, 0.82, 0);
+    fin.rotation.z = 0.18;
+    g.add(fin);
+  }
+  if (cfg.features.includes("fairings")) {
+    for (const side of [-1, 1]) {
+      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.10, 0.55, 6, 12), trim);
+      f.rotation.z = Math.PI / 2;
+      f.position.set(1.62, cfg.wheels.r + 0.42, 0.68 * side);
+      g.add(f);
+    }
+  }
+  if (cfg.features.includes("cline")) {
+    for (const side of [-1, 1]) {
+      const tube = new THREE.Mesh(tubeFromPoints([
+        [0.05, 0.34, (cfg.wheels.track - 0.04) * side],
+        [0.35, 0.62, (cfg.wheels.track - 0.01) * side],
+        [0.75, 0.86, (cfg.wheels.track - 0.06) * side],
+        [1.15, 0.88, (cfg.wheels.track - 0.12) * side],
+        [1.55, 0.70, (cfg.wheels.track - 0.14) * side]
+      ], 0.022, 40), glowMaterial(accent, 1.8));
+      g.add(tube);
+    }
+  }
+  if (cfg.features.includes("horseshoe")) {
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.035, 10, 24, Math.PI), trim);
+    h.position.set(-2.24, 0.52, 0);
+    h.rotation.y = Math.PI / 2;
+    h.rotation.z = Math.PI;
+    g.add(h);
+  }
+  if (cfg.features.includes("exhaust4")) {
+    for (const zoff of [-0.17, -0.06, 0.06, 0.17]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.16, 16),
+        new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 1, roughness: 0.25 }));
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(2.40, 0.40, zoff);
+      g.add(pipe);
+      const tip = new THREE.Mesh(new THREE.CircleGeometry(0.036, 16), glowMaterial(accent2, 1.6));
+      tip.position.set(2.481, 0.40, zoff);
+      tip.rotation.y = Math.PI / 2;
+      g.add(tip);
+    }
+  }
+  if (cfg.features.includes("canards")) {
+    for (const side of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.16), trim);
+      c.position.set(-2.15, 0.42, 0.52 * side);
+      c.rotation.y = 0.5 * side;
+      c.rotation.z = 0.12;
+      g.add(c);
+    }
+  }
+  if (cfg.features.includes("scoop")) {
+    const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), trim);
+    scoop.scale.set(1.6, 0.7, 0.55);
+    scoop.position.set(0.75, 1.08, 0);
+    g.add(scoop);
+  }
+
+  const nose = cfg.sections[0];
+  for (const side of [-1, 1]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.035, 0.34), white);
+    light.position.set(nose.x + 0.10, nose.t - 0.06, (nose.w - 0.12) * side);
+    light.rotation.y = 0.35 * side;
+    g.add(light);
+  }
+  const tail = cfg.sections[cfg.sections.length - 1];
+  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, tail.w * 1.7), glow);
+  tailLight.position.set(tail.x + 0.03, tail.t - 0.05, 0);
   g.add(tailLight);
 
-  let triCount = 0;
-  g.traverse(o => { if (o.isMesh) triCount += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; });
-  return { group: g, tris: Math.round(triCount) };
+  return g;
+}
+
+function carLen(cfg) {
+  return cfg.sections[cfg.sections.length - 1].x - cfg.sections[0].x;
+}
+
+function makeShadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext("2d");
+  const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+  grad.addColorStop(0, "rgba(0,0,0,0.95)");
+  grad.addColorStop(0.55, "rgba(0,0,0,0.5)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+function buildCar(car, cfg) {
+  const g = new THREE.Group();
+  accent = car.accent;
+  accent2 = car.accent2;
+  g.add(buildBody({ ...cfg, bodyColor: car.body }));
+  for (const wx of [cfg.wheels.front, cfg.wheels.rear]) {
+    for (const side of [-1, 1]) g.add(buildWheel(cfg.wheels, wx, cfg.wheels.track * side));
+  }
+  g.add(buildWing(cfg.wing, accent));
+  g.add(buildFeatures(car.id, cfg));
+
+  const len = carLen(cfg);
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(len * 1.6, len * 0.62),
+    new THREE.MeshBasicMaterial({ map: makeShadowTexture(), transparent: true, opacity: 0.7, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  g.add(shadow);
+
+  let tris = 0;
+  g.traverse(o => {
+    if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+  });
+  return { group: g, tris: Math.round(tris) };
 }
 
 export function initScene(opts = {}) {
@@ -165,14 +268,19 @@ export function initScene(opts = {}) {
     }));
     return;
   }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05070d);
-  scene.fog = new THREE.Fog(0x05070d, 9, 24);
+  scene.fog = new THREE.Fog(0x05070d, 11, 26);
 
-  camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-  camera.position.set(5.4, 2.2, 5.8);
+  pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  camera.position.set(5.6, 2.0, 5.9);
 
   controls = new OrbitControls(camera, canvasEl);
   controls.enableDamping = true;
@@ -180,41 +288,44 @@ export function initScene(opts = {}) {
   controls.minDistance = 3.2;
   controls.maxDistance = 12;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
-  controls.target.set(0, 0.6, 0);
+  controls.target.set(0, 0.55, 0);
   controls.autoRotate = true;
   controls.autoRotateSpeed = 1.1;
 
-  scene.add(new THREE.AmbientLight(0x223344, 1.1));
-  const key = new THREE.DirectionalLight(0xffffff, 2.2);
-  key.position.set(4, 7, 3);
+  scene.add(new THREE.HemisphereLight(0x8fb3d9, 0x0a0c12, 0.55));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  key.position.set(4, 7, 2);
   scene.add(key);
-  const rim1 = new THREE.PointLight(new THREE.Color(accent), 24, 18);
-  rim1.position.set(-4, 2.4, -4);
-  scene.add(rim1);
-  const rim2 = new THREE.PointLight(new THREE.Color(accent2), 16, 16);
-  rim2.position.set(4, 1.6, 4);
-  scene.add(rim2);
+  const fill = new THREE.DirectionalLight(0x88aaff, 0.5);
+  fill.position.set(-5, 3, -4);
+  scene.add(fill);
+  const accentLight = new THREE.PointLight(new THREE.Color(accent), 30, 20);
+  accentLight.position.set(-3.5, 2.2, -3.5);
+  scene.add(accentLight);
+  const accentLight2 = new THREE.PointLight(new THREE.Color(accent2), 18, 16);
+  accentLight2.position.set(3.8, 1.4, 3.8);
+  scene.add(accentLight2);
 
   const grid = new THREE.GridHelper(26, 52, new THREE.Color(accent), 0x0d2233);
   grid.material.transparent = true;
-  grid.material.opacity = 0.4;
+  grid.material.opacity = 0.35;
   scene.add(grid);
   const grid2 = new THREE.GridHelper(26, 13, 0x1a4a66, 0x123044);
   grid2.material.transparent = true;
-  grid2.material.opacity = 0.25;
+  grid2.material.opacity = 0.22;
   grid2.position.y = 0.001;
   scene.add(grid2);
 
   const pad = new THREE.Mesh(
-    new THREE.CircleGeometry(3.6, 64),
-    new THREE.MeshStandardMaterial({ color: 0x070b12, metalness: 0.6, roughness: 0.5 })
+    new THREE.CircleGeometry(3.8, 64),
+    new THREE.MeshStandardMaterial({ color: 0x070b12, metalness: 0.7, roughness: 0.35, envMapIntensity: 0.5 })
   );
   pad.rotation.x = -Math.PI / 2;
   pad.position.y = 0.005;
   scene.add(pad);
   const padRing = new THREE.Mesh(
-    new THREE.RingGeometry(3.55, 3.62, 96),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(accent), transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+    new THREE.RingGeometry(3.75, 3.82, 96),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(accent), transparent: true, opacity: 0.6, side: THREE.DoubleSide })
   );
   padRing.rotation.x = -Math.PI / 2;
   padRing.position.y = 0.006;
@@ -257,56 +368,51 @@ export function loadCar(car, cfg) {
       if (o.material) o.material.dispose();
     });
   }
-  const built = buildCar({ ...cfg, bodyColor: car.body });
+  const built = buildCar(car, cfg);
   carGroup = built.group;
   scene.add(carGroup);
 
   scene.traverse(o => {
-    if ((o.isGridHelper || o.isMesh) && o.material && o.material.color && o !== carGroup) {
-      if (o.isGridHelper) o.material.color.set(new THREE.Color(accent));
-    }
+    if (o.isGridHelper) o.material.color.set(new THREE.Color(accent));
   });
   scene.children.forEach(c => {
-    if (c.isPointLight) {
-      c.color.set(c.position.x < 0 ? accent : accent2);
-    }
+    if (c.isPointLight) c.color.set(c.position.x < 0 ? accent : accent2);
   });
+  if (padRing) padRing.material.color.set(new THREE.Color(accent));
 
   applyMode(mode);
   if (onHud) onHud({ tris: built.tris, model: car.short });
   return built.tris;
 }
 
-function setModeDeep(group, blueprint) {
-  group.traverse(o => {
-    if (!o.isMesh) return;
-    if (o.material && o.material.isMeshPhysicalMaterial) {
-      o.material.opacity = blueprint ? 0.06 : 0.55;
-      o.material.wireframe = false;
-      return;
-    }
-    if (o.material) {
-      o.material.wireframe = blueprint;
-      o.material.transparent = blueprint;
-      o.material.opacity = blueprint ? 0.16 : 1;
-      o.material.emissiveIntensity = blueprint ? 0.1 : Math.max(o.material.emissiveIntensity || 1, 1);
-    }
-    o.children.forEach(ch => {
-      if (ch.isLineSegments) ch.material.opacity = blueprint ? 0.95 : ch.userData.baseOpacity ?? ch.material.opacity;
-    });
-  });
-}
-
 export function applyMode(m) {
   mode = m;
-  if (carGroup) setModeDeep(carGroup, mode === "blueprint");
+  if (!carGroup) return;
+  const blueprint = mode === "blueprint";
+  carGroup.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.material.map && o.material.transparent) {
+      o.material.opacity = blueprint ? 0.15 : 0.7;
+      return;
+    }
+    if (o.material.isMeshPhysicalMaterial) {
+      o.material.transparent = true;
+      o.material.opacity = blueprint ? 0.1 : (o.material.roughness < 0.1 ? 0.62 : 1);
+      o.material.wireframe = false;
+      o.material.needsUpdate = true;
+      return;
+    }
+    o.material.wireframe = blueprint;
+    o.material.transparent = true;
+    o.material.opacity = blueprint ? 0.18 : 1;
+  });
 }
 
 export function setSpin(v) { spinning = v; controls.autoRotate = v; }
 
 export function resetView() {
-  camera.position.set(5.4, 2.2, 5.8);
-  controls.target.set(0, 0.6, 0);
+  camera.position.set(5.6, 2.0, 5.9);
+  controls.target.set(0, 0.55, 0);
   controls.update();
 }
 
