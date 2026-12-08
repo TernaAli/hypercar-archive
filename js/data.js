@@ -7,6 +7,14 @@ export const cars = [
     accent: "#00e5ff",
     accent2: "#ff2d78",
     body: "#101c26",
+    model: {
+      path: "models/jesko.glb",
+      len: 4.57,
+      rotY: Math.PI / 2,
+      paintMats: ["leather_red"],
+      paintColor: "#b6c2cf",
+      vpaint: true
+    },
     stats: { power: 1600, zeroTo100: 2.5, topSpeed: 483, weight: 1420 },
     blueprint: {
       side: {
@@ -89,6 +97,13 @@ export const cars = [
     accent: "#3d7bff",
     accent2: "#ff3b3b",
     body: "#0b1226",
+    model: {
+      path: "models/chiron.glb",
+      len: 4.54,
+      rotY: -Math.PI / 2,
+      paintMats: ["paint_primary"],
+      paintColor: "#1440a8"
+    },
     stats: { power: 1500, zeroTo100: 2.4, topSpeed: 420, weight: 1995 },
     blueprint: {
       side: {
@@ -170,6 +185,11 @@ export const cars = [
     accent: "#00e676",
     accent2: "#ffd600",
     body: "#0d1a14",
+    model: {
+      path: "models/zonda.glb",
+      len: 4.43,
+      rotY: -Math.PI / 2
+    },
     stats: { power: 670, zeroTo100: 2.6, topSpeed: 350, weight: 1070 },
     blueprint: {
       side: {
