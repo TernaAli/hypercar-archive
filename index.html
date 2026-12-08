@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRIAD — The Hypercar Blueprint Archive</title>
+  <meta name="description" content="Interactive 3D blueprint archive of the Koenigsegg Jesko, Bugatti Chiron and Pagani Zonda Tricolore." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="logo" href="#top">
+      <span class="logo-mark">◇</span> TRIAD<span class="logo-dim">//ARCHIVE</span>
+    </a>
+    <nav class="nav">
+      <a href="#garage">Garage</a>
+      <a href="#studio">3D Studio</a>
+      <a href="#specs">Specifications</a>
+    </nav>
+    <div class="topbar-status">
+      <span class="status-dot"></span> SYSTEM ONLINE
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-inner">
+        <p class="hero-kicker mono">CLASSIFICATION: HYPERCAR · COUNT: 03 · CLEARANCE: FULL</p>
+        <h1 class="hero-title">
+          <span class="line">THE <em>BLUEPRINT</em></span>
+          <span class="line">OF <em>SPEED</em></span>
+        </h1>
+        <p class="hero-sub">
+          Three engineering masterpieces — the <strong>Koenigsegg Jesko</strong>, the
+          <strong>Bugatti Chiron</strong> and the <strong>Pagani Zonda Tricolore</strong> —
+          deconstructed from drafting board to tarmac. Rotate them, strip them to wireframe,
+          and read every number that makes them legends.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#studio">ENTER THE 3D STUDIO</a>
+          <a class="btn btn-ghost" href="#garage">BROWSE THE GARAGE</a>
+        </div>
+        <div class="hero-meta mono">
+          <span>DRAFT · REV 3.1</span>
+          <span>SCALE 1:24</span>
+          <span>SHEETS 03</span>
+          <span>INTERACTIVE 3D · LIVE</span>
+        </div>
+      </div>
+      <div class="hero-deco mono" aria-hidden="true">
+        <span class="deco-x">X: 0000.0</span>
+        <span class="deco-y">Y: 0000.0</span>
+      </div>
+      <div class="scroll-hint mono" aria-hidden="true">▼ SCROLL</div>
+    </section>
+
+    <section id="garage" class="section garage">
+      <div class="section-head">
+        <h2><span class="mono">01 /</span> THE GARAGE</h2>
+        <p class="section-sub">Select an airframe. Every machine ships with its full drafting sheet and flight-ready 3D model.</p>
+      </div>
+      <div class="car-cards" id="carCards"></div>
+    </section>
+
+    <section id="studio" class="section studio">
+      <div class="section-head">
+        <h2><span class="mono">02 /</span> 3D STUDIO</h2>
+        <p class="section-sub">Drag to orbit · scroll to zoom · strip the body to bare wireframe.</p>
+      </div>
+      <div class="car-tabs" id="carTabs"></div>
+      <div class="studio-grid">
+        <div class="viewer-wrap">
+          <canvas id="viewer3d"></canvas>
+          <div class="viewer-hud mono">
+            <span id="hudModel">MODEL: —</span>
+            <span id="hudTris">TRIS: —</span>
+            <span id="hudFps">FPS: —</span>
+          </div>
+          <div class="viewer-controls">
+            <button class="vbtn active" id="btnSolid" title="Solid body with neon edges">SOLID</button>
+            <button class="vbtn" id="btnBlueprint" title="Pure wireframe, drafting mode">BLUEPRINT</button>
+            <button class="vbtn active" id="btnSpin" title="Toggle auto-rotate">⟳ SPIN</button>
+            <button class="vbtn" id="btnReset" title="Reset camera">⌂ RESET</button>
+          </div>
+        </div>
+        <div class="sheet-wrap">
+          <div class="sheet" id="blueprintSheet"></div>
+          <div class="callout-legend" id="calloutLegend"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="specs" class="section specs">
+      <div class="section-head">
+        <h2><span class="mono">03 /</span> SPECIFICATIONS</h2>
+        <p class="section-sub">Every figure that matters — external and internal, nose to gearbox.</p>
+      </div>
+      <div class="spec-layout">
+        <aside class="spec-nav" id="specNav"></aside>
+        <div class="spec-panel" id="specPanel"></div>
+      </div>
+    </section>
+
+    <footer class="footer mono">
+      <span>TRIAD//ARCHIVE — a hypercar drafting study</span>
+      <span>KOENIGSEGG · BUGATTI · PAGANI</span>
+      <span>Figures compiled from manufacturer-published data. For enthusiasts, by enthusiasts.</span>
+    </footer>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
