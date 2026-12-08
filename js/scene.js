@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { loftGeometry, tubeFromPoints } from "./geometry.js";
 
 let scene, camera, renderer, controls, carGroup, clock, pmrem;
@@ -10,6 +12,131 @@ let accent = "#00e5ff";
 let accent2 = "#ff2d78";
 let fpsFrames = 0, fpsTime = 0;
 let onHud = null;
+let loadGen = 0;
+let gltfLoader = null;
+
+const DRACO_PATH = "https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/";
+
+function getGLTFLoader() {
+  if (!gltfLoader) {
+    const draco = new DRACOLoader();
+    draco.setDecoderPath(DRACO_PATH);
+    gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(draco);
+  }
+  return gltfLoader;
+}
+
+function ghostMaterial() {
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color(accent),
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending
+  });
+}
+
+function paintMaterial(color) {
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(color),
+    metalness: 0.62,
+    roughness: 0.30,
+    clearcoat: 1,
+    clearcoatRoughness: 0.10,
+    envMapIntensity: 1.2,
+    vertexColors: false
+  });
+}
+
+function applyVertexShade(root) {
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    const pos = o.geometry.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const k = v.y < 0.34 ? 0.10 : v.y < 0.50 ? 0.10 + (v.y - 0.34) / 0.16 * 0.9 : 1.0;
+      colors[i * 3] = k; colors[i * 3 + 1] = k; colors[i * 3 + 2] = k;
+    }
+    o.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    if (Array.isArray(o.material)) o.material.forEach(m => { m.vertexColors = true; });
+    else o.material.vertexColors = true;
+  });
+}
+
+function configureModelMaterials(root, cfg, car) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.userData.glb = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const next = mats.map(m => {
+      if (!m) return m;
+      const name = (m.name || "").toLowerCase();
+      if ((cfg.paintMats || []).some(p => name.includes(p))) return paintMaterial(cfg.paintColor || car.accent);
+      if (/glass|window/.test(name) && !m.map) return glassMaterial();
+      if (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial) {
+        m.envMapIntensity = 1.15;
+        m.side = THREE.FrontSide;
+      }
+      return m;
+    });
+    o.material = Array.isArray(o.material) ? next : next[0];
+    o.userData.solidMaterial = o.material;
+  });
+}
+
+function fitModel(root, cfg) {
+  const wrapper = new THREE.Group();
+  wrapper.add(root);
+  root.rotation.y = cfg.rotY !== undefined ? cfg.rotY : -Math.PI / 2;
+  wrapper.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const s = (cfg.len || 4.6) / Math.max(size.x, 0.0001);
+  root.scale.setScalar(s);
+  wrapper.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(root);
+  const c = box.getCenter(new THREE.Vector3());
+  root.position.x -= c.x;
+  root.position.z -= c.z;
+  root.position.y -= box.min.y;
+  return wrapper;
+}
+
+function countTris(root) {
+  let tris = 0;
+  root.traverse(o => {
+    if (o.isMesh && o.geometry) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+  });
+  return Math.round(tris);
+}
+
+function loadModel(car, cfg) {
+  const gen = loadGen;
+  getGLTFLoader().load(car.model.path, gltf => {
+    if (gen !== loadGen || !carGroup) return;
+    const root = gltf.scene;
+    configureModelMaterials(root, car.model, car);
+    const wrapper = fitModel(root, car.model);
+    if (car.model.vpaint) applyVertexShade(wrapper);
+    for (let i = carGroup.children.length - 1; i >= 0; i--) {
+      const child = carGroup.children[i];
+      if (child.name !== "shadowPlane") {
+        carGroup.remove(child);
+      }
+    }
+    carGroup.add(wrapper);
+    applyMode(mode);
+    if (onHud) onHud({ tris: countTris(wrapper), model: car.short });
+  }, undefined, () => {
+    if (gen !== loadGen) return;
+    if (onHud) onHud({ model: car.short + " (fallback)" });
+  });
+}
 
 const canvasEl = document.getElementById("viewer3d");
 
@@ -248,6 +375,7 @@ function buildCar(car, cfg) {
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.012;
+  shadow.name = "shadowPlane";
   g.add(shadow);
 
   let tris = 0;
@@ -366,11 +494,13 @@ export function loadCar(car, cfg) {
     carGroup.traverse(o => {
       if (o.geometry) o.geometry.dispose();
       if (o.material) o.material.dispose();
+      if (o.userData && o.userData.solidMaterial && o.userData.solidMaterial !== o.material) o.userData.solidMaterial.dispose();
     });
   }
   const built = buildCar(car, cfg);
   carGroup = built.group;
   scene.add(carGroup);
+  loadGen++;
 
   scene.traverse(o => {
     if (o.isGridHelper) o.material.color.set(new THREE.Color(accent));
@@ -382,6 +512,7 @@ export function loadCar(car, cfg) {
 
   applyMode(mode);
   if (onHud) onHud({ tris: built.tris, model: car.short });
+  if (car.model) loadModel(car, cfg);
   return built.tris;
 }
 
@@ -391,6 +522,15 @@ export function applyMode(m) {
   const blueprint = mode === "blueprint";
   carGroup.traverse(o => {
     if (!o.isMesh) return;
+    if (o.userData.glb) {
+      if (blueprint) {
+        o.userData.solidMaterial = o.material;
+        o.material = ghostMaterial();
+      } else if (o.userData.solidMaterial && o.material !== o.userData.solidMaterial) {
+        o.material = o.userData.solidMaterial;
+      }
+      return;
+    }
     if (o.material.map && o.material.transparent) {
       o.material.opacity = blueprint ? 0.15 : 0.7;
       return;
